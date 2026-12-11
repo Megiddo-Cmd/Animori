@@ -45,7 +45,7 @@ Only `net_cancel()` and `net_clear_cancel()` are cross-thread flag operations. T
 
 `net_connected()` checks initialization, the physical WLAN switch and APCTL `GOT_IP`. It does not prove DNS, Internet, or service availability. Call it on the owner thread, or while that thread is idle; it is not a cross-thread lifecycle synchronization primitive.
 
-## Initialization and XMB profiles
+## Initialization and PSP system connection dialog
 
 Initialization loads `PSP_NET_MODULE_COMMON`, then `PSP_NET_MODULE_INET`, using `sceUtilityLoadNetModule()`. It then calls:
 
@@ -59,9 +59,9 @@ curl_global_init(CURL_GLOBAL_DEFAULT);
 
 Each PSP result is checked for a negative error and curl for `CURLE_OK`. Successful ownership is recorded at every step. Failure unwinds only completed, owned steps in reverse order. A second successful `net_init()` is a no-op; it does not initialize the stack twice. Do not initialize these facilities independently elsewhere in the application. An externally initialized stack/module is not silently adopted.
 
-The user chooses an existing infrastructure profile index from `1` through `10`. Profiles must already be configured and usable in XMB. There is no automatic choice or credential entry. `net_connect()` checks the WLAN switch before connecting and throughout polling. It uses a 20-second monotonic budget, with 100 ms polling. The budget includes disconnecting a previous profile. Reconnecting the already active, owned profile does not call `sceNetApctlConnect()` again. A failed/cancelled connection attempt requests a disconnect.
+`net_connect()` remains available to callers that need to connect a known infrastructure profile index from `1` through `10`. Profiles must already be configured and usable in XMB. It checks the WLAN switch before connecting and throughout polling, uses a 20-second monotonic budget with 100 ms polling, and disconnects a failed/cancelled attempt. Animori's settings screen does not use that fixed-profile path: it launches Sony's native `sceUtilityNetconf` connection dialog so the user can choose and connect using the PSP system UI.
 
-In the PSP app, open **Settings**, select **Wi-Fi profile** and change the profile with Left/Right, then select **Wi-Fi connection** and press Circle. This connects the saved XMB profile on the network worker and displays its specific failure reason when it cannot connect. It does not scan for access points or enter new credentials; configure a profile in XMB first. Catalog and login actions also connect the selected profile automatically.
+In the PSP app, open **Settings**, select **PSP 기본 네트워크 연결**, and press Circle to launch it. Inside the native dialog, the confirm button follows the PSP's configured Circle/Cross preference. The system dialog handles access-point selection, saved profiles and connection. When it closes, Animori reuses the connection reported by APCTL; catalog, login and other network actions do not silently reconnect a fixed profile. If no IP connection is active, they show the network module's specific connection error. The saved profile number retained in older settings files is no longer used by the app UI or network worker.
 
 AP/router compatibility remains a hardware matter: use an access point and security configuration the PSP itself supports. This module cannot add support for newer Wi-Fi radios or security modes.
 

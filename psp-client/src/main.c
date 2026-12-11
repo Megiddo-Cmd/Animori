@@ -11,6 +11,7 @@
 #include <pspiofilemgr.h>
 #include <pspkernel.h>
 #include <psppower.h>
+#include <psputility.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,10 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_MAIN_THREAD_STACK_SIZE_KB(256);
 PSP_HEAP_SIZE_KB(-4096);
 static volatile int running = 1;
+static volatile int net_ready;
 static struct ScreenState screen;
+static pspUtilityNetconfData netconf_dialog;
+static int netconf_active;
 static const char *genres[] = {"",        "Adventure", "Drama",  "Comedy", "Mystery",
                                "Fantasy", "Music",     "Sci-Fi", "Romance"};
 static const char *types[] = {"", "TV", "Movie", "OVA"};
@@ -37,8 +41,7 @@ enum {
   J_FAV_WRITE,
   J_HIST_WRITE,
   J_LOGOUT,
-  J_DOWNLOAD,
-  J_WIFI_CONNECT
+  J_DOWNLOAD
 };
 static struct {
   volatile int state;
@@ -77,14 +80,11 @@ static int worker(SceSize a, void *p) {
   (void)a;
   (void)p;
   net_init();
+  net_ready = 1;
   while (running) {
     if (job.state == 1) {
       job.state = 2;
-      if (!net_connected() && net_connect(settings.wifi_profile) < 0)
-        job.status = -1;
-      else if (job.kind == J_WIFI_CONNECT)
-        job.status = 200;
-      else if (job.kind == J_DOWNLOAD)
+      if (job.kind == J_DOWNLOAD)
         job.status =
             net_download(job.base, job.path, "cache/network-test.amv", 16 * 1024 * 1024) == 0 ? 200
                                                                                               : -1;
@@ -100,6 +100,70 @@ static int worker(SceSize a, void *p) {
 }
 static void message(const char *s) {
   snprintf(screen.message, sizeof screen.message, "%s", s ? s : "");
+}
+static void open_netconf(void) {
+  int rc;
+  if (job.state || netconf_active) {
+    message("네트워크 작업이 끝난 뒤 PSP 네트워크 설정을 여세요.");
+    return;
+  }
+  if (!net_ready) {
+    message("네트워크 초기화 중입니다. 잠시 후 다시 시도하세요.");
+    return;
+  }
+  memset(&netconf_dialog, 0, sizeof netconf_dialog);
+  netconf_dialog.base.size = sizeof netconf_dialog;
+  netconf_dialog.base.language = PSP_SYSTEMPARAM_LANGUAGE_ENGLISH;
+  sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &netconf_dialog.base.language);
+  netconf_dialog.base.buttonSwap = PSP_UTILITY_ACCEPT_CIRCLE;
+  sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_BUTTON_SWAP,
+                              &netconf_dialog.base.buttonSwap);
+  netconf_dialog.base.graphicsThread = 17;
+  netconf_dialog.base.accessThread = 19;
+  netconf_dialog.base.fontThread = 18;
+  netconf_dialog.base.soundThread = 16;
+  netconf_dialog.action = PSP_NETCONF_ACTION_CONNECTAP;
+  rc = sceUtilityNetconfInitStart(&netconf_dialog);
+  if (rc < 0) {
+    char error[80];
+    snprintf(error, sizeof error, "PSP 네트워크 창 실행 실패 0x%08X", (unsigned)rc);
+    message(error);
+    return;
+  }
+  netconf_active = 1;
+}
+static void update_netconf(void) {
+  int status = sceUtilityNetconfGetStatus();
+  if (status == PSP_UTILITY_DIALOG_INIT || status == PSP_UTILITY_DIALOG_VISIBLE) {
+    sceUtilityNetconfUpdate(1);
+  } else if (status == PSP_UTILITY_DIALOG_QUIT) {
+    int rc = sceUtilityNetconfShutdownStart();
+    if (rc < 0) {
+      netconf_active = 0;
+      message("PSP 네트워크 창을 닫지 못했습니다.");
+    }
+  } else if (status == PSP_UTILITY_DIALOG_FINISHED) {
+    netconf_active = 0;
+    screen.wifi_connected = net_connected();
+    screen.online = 0;
+    if (screen.wifi_connected)
+      message("PSP 네트워크 연결 완료. 카탈로그 또는 로그인을 시도하세요.");
+    else
+      message("Wi-Fi 연결이 확인되지 않았습니다. PSP 네트워크 설정을 다시 확인하세요.");
+    sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
+    input_reset();
+  } else if (status == PSP_UTILITY_DIALOG_NONE) {
+    netconf_active = 0;
+    message("PSP 네트워크 설정 창이 종료되었습니다.");
+    sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
+    input_reset();
+  } else if (status < 0) {
+    char error[80];
+    netconf_active = 0;
+    snprintf(error, sizeof error, "PSP 네트워크 창 오류 0x%08X", (unsigned)status);
+    message(error);
+    input_reset();
+  }
 }
 static int submit(int kind, const char *method, const char *path, const char *body,
                   const char *auth, int index, int desired) {
@@ -371,13 +435,6 @@ static void completed(void) {
   }
   screen.online = 1;
   screen.wifi_connected = 1;
-  if (kind == J_WIFI_CONNECT) {
-    screen.online = 0;
-    char connected[80];
-    snprintf(connected, sizeof connected, "Wi-Fi 연결 완료 · 프로필 %d", settings.wifi_profile);
-    message(connected);
-    return;
-  }
   cJSON *r = kind == J_DOWNLOAD ? NULL : cJSON_Parse(job.response);
   if (kind == J_CATALOG) {
     if (catalog_parse(job.response) >= 0) {
@@ -551,21 +608,14 @@ static void sync(void) {
 }
 static void settings_action(int direction, int activate) {
   int i = screen.setting;
-  if (i < 4) {
-    int *d = i == 0   ? &settings.wifi_profile
-             : i == 1 ? &settings.analog_deadzone
+  if (i >= 1 && i <= 3) {
+    int *d = i == 1   ? &settings.analog_deadzone
              : i == 2 ? &settings.repeat_delay
                       : &settings.repeat_rate;
-    int step = i == 0 ? 1 : i == 1 ? 5 : i == 2 ? 50 : 10;
+    int step = i == 1 ? 5 : i == 2 ? 50 : 10;
+    int lo = i == 1 ? 20 : i == 2 ? 150 : 60;
+    int hi = i == 1 ? 100 : i == 2 ? 700 : 300;
     *d += direction * step;
-    int lo = i == 0   ? 1
-             : i == 1 ? 20
-             : i == 2 ? 150
-                      : 60,
-        hi = i == 0   ? 10
-             : i == 1 ? 100
-             : i == 2 ? 700
-                      : 300;
     if (*d < lo)
       *d = lo;
     if (*d > hi)
@@ -575,21 +625,15 @@ static void settings_action(int direction, int activate) {
   }
   if (!activate)
     return;
-  if (i == 4) {
-    if (submit(J_WIFI_CONNECT, "GET", "/", NULL, NULL, 0, 0) < 0)
-      message("다른 네트워크 작업이 끝난 뒤 다시 연결하세요.");
-    else {
-      char connecting[80];
-      snprintf(connecting, sizeof connecting, "Wi-Fi 프로필 %d 연결 중", settings.wifi_profile);
-      message(connecting);
-    }
+  if (i == 0) {
+    open_netconf();
     return;
   }
-  if (i == 5)
+  if (i == 4)
     submit(J_CATALOG, "GET", "/api/v1/psp/catalog", NULL, NULL, 0, 0);
-  else if (i == 6)
+  else if (i == 5)
     request_qr();
-  else if (i == 7) {
+  else if (i == 6) {
     if (!settings.session[0])
       message("로그인 후 서버 동기화를 사용하세요.");
     else {
@@ -597,9 +641,9 @@ static void settings_action(int direction, int activate) {
       next_sync = 0;
       message("서버 동기화 요청");
     }
-  } else if (i == 8)
+  } else if (i == 7)
     begin_logout();
-  else if (i == 9) {
+  else if (i == 8) {
     if (!anime_count)
       return;
     screen.detail = 0;
@@ -762,9 +806,9 @@ static void handle(unsigned p) {
   }
   if (screen.tab == 5) {
     if (p & PSP_CTRL_UP)
-      screen.setting = (screen.setting + 9) % 10;
+      screen.setting = (screen.setting + 8) % 9;
     if (p & PSP_CTRL_DOWN)
-      screen.setting = (screen.setting + 1) % 10;
+      screen.setting = (screen.setting + 1) % 9;
     if (p & PSP_CTRL_LEFT)
       settings_action(-1, 0);
     if (p & PSP_CTRL_RIGHT)
@@ -938,10 +982,20 @@ int main(void) {
   printf("ANIMORI_BOOT catalog=%d native=PSPSDK\n", anime_count);
   int frame = 0;
   while (running) {
+    if (netconf_active) {
+      update_netconf();
+      sceDisplayWaitVblankStart();
+      continue;
+    }
     completed();
     if (!mode[0])
       sync();
     handle(input_poll());
+    if (netconf_active) {
+      update_netconf();
+      sceDisplayWaitVblankStart();
+      continue;
+    }
     if (mode[0])
       autotest(mode, frame);
     screen_draw(&screen);
