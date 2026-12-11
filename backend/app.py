@@ -6,14 +6,12 @@ import json
 import os
 import re
 import secrets
-import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from typing import Any, Iterator
+from typing import Any, Mapping
 from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -21,9 +19,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from database import DB_INTEGRITY_ERRORS, DatabaseConnection, db_for, initialize_database, is_postgresql, normalize_database_url
 
 BASE_DIR = Path(__file__).resolve().parent
-SCHEMA_FILE = BASE_DIR / "schema.sql"
 MAX_RESPONSE_BYTES = 64 * 1024
 TOKEN_BYTES = 32
 QR_TTL_SECONDS = 150
@@ -61,37 +59,17 @@ def json_response(data: Any, status_code: int = 200) -> JSONResponse:
     return JSONResponse(content=data, status_code=status_code, headers={"X-Response-Bytes": str(len(raw))})
 
 
-def connect(db_path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path, timeout=5, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=5000")
-    return conn
-
-
-@contextmanager
-def db_for(path: str) -> Iterator[sqlite3.Connection]:
-    conn = connect(path)
-    try:
-        yield conn
-    finally:
-        conn.close()
-
-
-def initialize_database(path: str) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with db_for(path) as db:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
+def initialize_catalog(target: str) -> None:
+    with db_for(target) as db:
         db.execute("BEGIN IMMEDIATE")
         try:
             for anime in SEED_ANIME:
                 aid, title, original, genres, year, kind, studio, synopsis, seasons, featured = anime
                 db.execute("INSERT OR IGNORE INTO anime(id,title,original_title,genres,year,type,studio,synopsis,poster_url,featured) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                           (aid, title, original, json.dumps(genres, ensure_ascii=False), year, kind, studio, synopsis,
-                            f"/media/poster{aid[1:]}.jpg", int(featured)))
+                           (aid, title, original, db.json_value(genres), year, kind, studio, synopsis,
+                            f"/media/poster{aid[1:]}.jpg", bool(featured)))
                 for sn in range(1, seasons + 1):
-                    cur = db.execute("INSERT OR IGNORE INTO seasons(anime_id,number,title) VALUES(?,?,?)", (aid, sn, f"Season {sn}"))
+                    db.execute("INSERT OR IGNORE INTO seasons(anime_id,number,title) VALUES(?,?,?)", (aid, sn, f"Season {sn}"))
                     row = db.execute("SELECT id FROM seasons WHERE anime_id=? AND number=?", (aid, sn)).fetchone()
                     season_id = row["id"]
                     episode_count = 3 if kind != "Movie" else 1
@@ -99,15 +77,15 @@ def initialize_database(path: str) -> None:
                         db.execute("INSERT OR IGNORE INTO episodes(id,anime_id,season_id,number,title,duration,video_url) VALUES(?,?,?,?,?,?,?)",
                                    (f"{aid}-s{sn:02}-e{ep:02}", aid, season_id, ep,
                                     f"{title}: {['First Light','A Map of Clouds','The Long Way Home'][(ep-1)%3]}",
-                                    8,
-                                    "/media/test.amv"))
+                                    8, "/media/test.amv"))
             db.execute("COMMIT")
         except Exception:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             raise
 
 
-def user_public(row: sqlite3.Row) -> dict[str, Any]:
+def user_public(row: Mapping[str, Any]) -> dict[str, Any]:
     return {"id": row["id"], "email": row["email"], "created_at": row["created_at"]}
 
 
@@ -117,7 +95,7 @@ def require_auth(request: Request, authorization: str | None = Header(default=No
     token = authorization[7:].strip()
     if not token or len(token) > 256:
         raise HTTPException(status_code=401, detail="Invalid session")
-    with db_for(request.app.state.db_path) as db:
+    with db_for(request.app.state.db_target) as db:
         row = db.execute("SELECT s.token_hash,s.user_id AS id,s.user_id,s.scope,s.expires_at,s.revoked,u.email,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", (token_hash(token),)).fetchone()
     if row is None or row["revoked"] or row["expires_at"] <= time.time():
         raise HTTPException(status_code=401, detail="Invalid or expired session")
@@ -197,7 +175,7 @@ def approved_base_url(request: Request) -> str:
     raise HTTPException(status_code=503, detail="PUBLIC_BASE_URL must use HTTPS (HTTP loopback requires DEVELOPMENT_HTTP=1)")
 
 
-def expire_qr(db: sqlite3.Connection, row: sqlite3.Row, now: float) -> str:
+def expire_qr(db: DatabaseConnection, row: Mapping[str, Any], now: float) -> str:
     status = row["status"]
     if status in ("pending", "approved") and row["expires_ts"] <= now:
         db.execute("UPDATE qr_requests SET status='expired' WHERE id=? AND status=?", (row["id"], status))
@@ -205,10 +183,18 @@ def expire_qr(db: sqlite3.Connection, row: sqlite3.Row, now: float) -> str:
     return status
 
 
-def create_app(db_path: str | None = None, *, public_base_url: str | None = None,
-               development_http: bool | None = None, cors_origins: list[str] | None = None,
-               web_dist: str | None = None, media_dir: str | None = None) -> FastAPI:
-    db_path = db_path or os.environ.get("DATABASE_PATH", str(BASE_DIR / "laftel_psp.sqlite3"))
+def create_app(db_path: str | None = None, *, database_url: str | None = None,
+               public_base_url: str | None = None, development_http: bool | None = None,
+               cors_origins: list[str] | None = None, web_dist: str | None = None,
+               media_dir: str | None = None) -> FastAPI:
+    if db_path is not None and database_url is not None:
+        raise ValueError("Set either db_path or database_url, not both")
+    if database_url is None and db_path is None:
+        database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        db_target = normalize_database_url(database_url)
+    else:
+        db_target = str(Path(db_path or os.environ.get("DATABASE_PATH", str(BASE_DIR / "laftel_psp.sqlite3"))).expanduser().resolve())
     public_base_url = public_base_url or os.environ.get("PUBLIC_BASE_URL", "https://localhost:8443")
     development_http = (os.environ.get("DEVELOPMENT_HTTP", "0") == "1") if development_http is None else development_http
     if cors_origins is None:
@@ -217,16 +203,18 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     if "*" in cors_origins:
         raise ValueError("CORS_ORIGINS must list exact origins; wildcard is forbidden")
     web_dist = web_dist or os.environ.get("WEB_DIST", str(BASE_DIR.parent / "web-client" / "dist"))
-    media_dir = media_dir or os.environ.get("MEDIA_DIR", str(BASE_DIR.parent / "media"))
+    media_dir = media_dir or os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))
 
     app = FastAPI(title="Laftel-PSP Independent Anime Discovery API", version="1.0.0",
                   description="Fictional test catalog; not affiliated with or using official Laftel APIs.")
-    app.state.db_path = str(Path(db_path).expanduser().resolve())
+    app.state.db_target = db_target
+    app.state.database_dialect = "postgresql" if is_postgresql(db_target) else "sqlite"
     app.state.public_base_url = public_base_url
     app.state.development_http = development_http
     app.state.rate_lock = Lock()
     app.state.rate_buckets = {}
-    initialize_database(app.state.db_path)
+    initialize_database(app.state.db_target, BASE_DIR)
+    initialize_catalog(app.state.db_target)
     if cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_credentials=False,
                            allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
@@ -265,16 +253,19 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
         if content_type != "application/json":
             raise HTTPException(status_code=415, detail="Content-Type must be application/json")
 
-    def anime_row(db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+    def anime_row(db: DatabaseConnection, row: Mapping[str, Any]) -> dict[str, Any]:
         seasons = db.execute("SELECT id,number,title FROM seasons WHERE anime_id=? ORDER BY number", (row["id"],)).fetchall()
         return {"id": row["id"], "title": row["title"], "original_title": row["original_title"],
-                "genres": json.loads(row["genres"]), "year": row["year"], "type": row["type"],
+                "genres": json.loads(row["genres"]) if isinstance(row["genres"], str) else row["genres"],
+                "year": row["year"], "type": row["type"],
                 "studio": row["studio"], "synopsis": row["synopsis"], "poster_url": row["poster_url"],
                 "seasons": [{"id": s["id"], "number": s["number"], "title": s["title"]} for s in seasons],
                 "featured": bool(row["featured"])}
 
     @app.get("/healthz")
     def healthz():
+        with db_for(app.state.db_target) as db:
+            db.execute("SELECT 1").fetchone()
         return json_response({"status": "ok"})
 
     @app.get("/api/v1/search")
@@ -286,24 +277,27 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
         clauses, params = [], []
         if q and q.strip():
             term = f"%{q.strip()}%"
-            clauses.append("(title LIKE ? OR original_title LIKE ? OR synopsis LIKE ? OR studio LIKE ?)")
+            clauses.append("(lower(title) LIKE lower(?) OR lower(original_title) LIKE lower(?) OR lower(synopsis) LIKE lower(?) OR lower(studio) LIKE lower(?))")
             params.extend([term] * 4)
         if genre:
-            clauses.append("EXISTS (SELECT 1 FROM json_each(anime.genres) WHERE lower(value)=lower(?))")
+            if request.app.state.database_dialect == "postgresql":
+                clauses.append("EXISTS (SELECT 1 FROM jsonb_array_elements_text(anime.genres) AS genre(value) WHERE lower(genre.value)=lower(?))")
+            else:
+                clauses.append("EXISTS (SELECT 1 FROM json_each(anime.genres) WHERE lower(value)=lower(?))")
             params.append(genre.strip())
         if year is not None:
             clauses.append("year=?"); params.append(year)
         if type:
             clauses.append("lower(type)=lower(?)"); params.append(type.strip())
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        with db_for(request.app.state.db_path) as db:
-            total = db.execute("SELECT COUNT(*) FROM anime" + where, params).fetchone()[0]
+        with db_for(request.app.state.db_target) as db:
+            total = db.execute("SELECT COUNT(*) AS total FROM anime" + where, params).fetchone()["total"]
             rows = db.execute("SELECT * FROM anime" + where + " ORDER BY featured DESC,title LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
             return json_response({"items": [anime_row(db, r) for r in rows], "total": total})
 
     @app.get("/api/v1/anime/{anime_id}")
     def get_anime(anime_id: str, request: Request):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             row = db.execute("SELECT * FROM anime WHERE id=?", (anime_id,)).fetchone()
             if row is None: raise HTTPException(status_code=404, detail="Anime not found")
             detail = anime_row(db, row)
@@ -313,7 +307,7 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
 
     @app.get("/api/v1/anime/{anime_id}/episodes")
     def list_episodes(anime_id: str, request: Request, season: int | None = Query(default=None, ge=1, le=100)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             if not db.execute("SELECT 1 FROM anime WHERE id=?", (anime_id,)).fetchone(): raise HTTPException(status_code=404, detail="Anime not found")
             sql = "SELECT e.id,e.anime_id,e.number,e.title,e.duration,e.video_url FROM episodes e JOIN seasons s ON e.season_id=s.id WHERE e.anime_id=?"
             args: list[Any] = [anime_id]
@@ -323,18 +317,18 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
 
     @app.get("/api/v1/psp/catalog")
     def psp_catalog(request: Request, limit: int = Query(default=20, ge=1, le=50), offset: int = Query(default=0, ge=0, le=10000)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             rows = db.execute("SELECT a.id,a.title,a.original_title,a.genres,a.year,a.type,a.studio,a.synopsis,a.poster_url,e.id AS episode_id,e.title AS episode_title,e.duration,e.video_url FROM anime a JOIN episodes e ON e.id=(SELECT e2.id FROM episodes e2 WHERE e2.anime_id=a.id ORDER BY e2.season_id,e2.number LIMIT 1) ORDER BY a.featured DESC,a.title LIMIT ? OFFSET ?", (limit, offset)).fetchall()
-            items = [{"id": r["id"], "title": r["title"], "original_title": r["original_title"], "genre": ", ".join(json.loads(r["genres"])),
+            items = [{"id": r["id"], "title": r["title"], "original_title": r["original_title"], "genre": ", ".join((json.loads(r["genres"]) if isinstance(r["genres"], str) else r["genres"])),
                       "year": r["year"], "type": r["type"], "studio": r["studio"], "synopsis": r["synopsis"],
                       "poster_url": r["poster_url"], "episode_id": r["episode_id"], "episode_title": r["episode_title"],
                       "duration": r["duration"], "video_url": r["video_url"]} for r in rows]
-            return json_response({"items": items, "total": db.execute("SELECT COUNT(*) FROM anime").fetchone()[0]})
+            return json_response({"items": items, "total": db.execute("SELECT COUNT(*) AS total FROM anime").fetchone()["total"]})
 
     @app.get("/api/v1/categories")
     def categories(request: Request):
-        with db_for(request.app.state.db_path) as db:
-            values = sorted({g for row in db.execute("SELECT genres FROM anime") for g in json.loads(row[0])}, key=str.casefold)
+        with db_for(request.app.state.db_target) as db:
+            values = sorted({g for row in db.execute("SELECT genres FROM anime") for g in (json.loads(row["genres"]) if isinstance(row["genres"], str) else row["genres"])}, key=str.casefold)
         return json_response({"items": [{"id": v.lower().replace(" ", "-"), "name": v} for v in values]})
 
     @app.post("/api/v1/auth/register")
@@ -342,13 +336,13 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
         require_json(request)
         salt, hashed = password_hash(body.password)
         user_id, token, created = str(uuid.uuid4()), new_token(), now_iso()
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             try:
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("INSERT INTO users(id,email,password_salt,password_hash,created_at) VALUES(?,?,?,?,?)", (user_id, body.email, salt, hashed, created))
                 db.execute("INSERT INTO sessions(token_hash,user_id,scope,created_at,expires_at) VALUES(?,?,?,?,?)", (token_hash(token), user_id, "web", time.time(), time.time()+SESSION_TTL_SECONDS))
                 db.execute("COMMIT")
-            except sqlite3.IntegrityError:
+            except DB_INTEGRITY_ERRORS:
                 db.execute("ROLLBACK")
                 raise HTTPException(status_code=409, detail="Unable to create account with these details")
             except Exception:
@@ -358,7 +352,7 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     @app.post("/api/v1/auth/login")
     def login(body: Credentials, request: Request):
         require_json(request)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             row = db.execute("SELECT * FROM users WHERE email=?", (body.email,)).fetchone()
             salt = row["password_salt"] if row else b"\0" * 16
             expected = row["password_hash"] if row else b"\0" * 32
@@ -372,8 +366,8 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     @app.post("/api/v1/auth/logout")
     def logout(request: Request, auth: dict[str, Any] = Depends(require_auth)):
         require_json(request)
-        with db_for(request.app.state.db_path) as db:
-            db.execute("UPDATE sessions SET revoked=1 WHERE token_hash=?", (auth["token_hash"],))
+        with db_for(request.app.state.db_target) as db:
+            db.execute("UPDATE sessions SET revoked=? WHERE token_hash=?", (True, auth["token_hash"]))
         return json_response({"status": "logged_out"})
 
     @app.get("/api/v1/me")
@@ -386,7 +380,7 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
         qr_id, poll_token, approval_token = str(uuid.uuid4()), new_token(), new_token()
         code = f"{secrets.randbelow(1_000_000):06d}"
         created_ts, expiry = time.time(), time.time()+QR_TTL_SECONDS
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             db.execute("INSERT INTO qr_requests(id,poll_hash,approval_hash,user_code,status,created_ts,expires_ts) VALUES(?,?,?,?,?,?,?)",
                        (qr_id, token_hash(poll_token), token_hash(approval_token), code, "pending", created_ts, expiry))
         return json_response({"id": qr_id, "poll_token": poll_token, "approval_url": f"{base}/auth/device#{quote(approval_token)}",
@@ -396,20 +390,22 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     def qr_inspect(body: QRInspect, request: Request, auth: dict[str, Any] = Depends(require_web)):
         require_json(request)
         candidate = token_hash(body.approval_token)
-        with db_for(request.app.state.db_path) as db:
-            row = db.execute("SELECT * FROM qr_requests WHERE approval_hash=?", (candidate,)).fetchone()
+        with db_for(request.app.state.db_target) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM qr_requests WHERE approval_hash=? FOR UPDATE" if db.dialect == "postgresql" else "SELECT * FROM qr_requests WHERE approval_hash=?", (candidate,)).fetchone()
             if row is None or not hmac.compare_digest(row["approval_hash"], candidate): raise HTTPException(status_code=404, detail="Pairing request not found")
             status = expire_qr(db, row, time.time())
+            db.execute("COMMIT")
             return json_response({"id": row["id"], "code": row["user_code"], "status": status, "expires_at": now_iso(row["expires_ts"])})
 
     @app.post("/api/v1/auth/qr/approve")
     def qr_approve(body: QRDecision, request: Request, auth: dict[str, Any] = Depends(require_web)):
         require_json(request)
         candidate = token_hash(body.approval_token)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute("SELECT * FROM qr_requests WHERE approval_hash=?", (candidate,)).fetchone()
+                row = db.execute("SELECT * FROM qr_requests WHERE approval_hash=? FOR UPDATE" if db.dialect == "postgresql" else "SELECT * FROM qr_requests WHERE approval_hash=?", (candidate,)).fetchone()
                 if row is None or not hmac.compare_digest(row["approval_hash"], candidate): raise HTTPException(status_code=404, detail="Pairing request not found")
                 status = expire_qr(db, row, time.time())
                 if not hmac.compare_digest(row["user_code"], body.user_code): raise HTTPException(status_code=400, detail="Pairing code does not match")
@@ -425,10 +421,10 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     def qr_reject(body: QRReject, request: Request, auth: dict[str, Any] = Depends(require_web)):
         require_json(request)
         candidate = token_hash(body.approval_token)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute("SELECT * FROM qr_requests WHERE approval_hash=?", (candidate,)).fetchone()
+                row = db.execute("SELECT * FROM qr_requests WHERE approval_hash=? FOR UPDATE" if db.dialect == "postgresql" else "SELECT * FROM qr_requests WHERE approval_hash=?", (candidate,)).fetchone()
                 if row is None or not hmac.compare_digest(row["approval_hash"], candidate): raise HTTPException(status_code=404, detail="Pairing request not found")
                 status = expire_qr(db, row, time.time())
                 if not hmac.compare_digest(row["user_code"], body.user_code): raise HTTPException(status_code=400, detail="Pairing code does not match")
@@ -443,10 +439,10 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     @app.get("/api/v1/auth/qr/status")
     def qr_status(request: Request, id: str = Query(min_length=1, max_length=64), poll_token: str = Query(min_length=20, max_length=128)):
         candidate = token_hash(poll_token)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute("SELECT * FROM qr_requests WHERE id=?", (id,)).fetchone()
+                row = db.execute("SELECT * FROM qr_requests WHERE id=? FOR UPDATE" if db.dialect == "postgresql" else "SELECT * FROM qr_requests WHERE id=?", (id,)).fetchone()
                 if row is None or not hmac.compare_digest(row["poll_hash"], candidate): raise HTTPException(status_code=404, detail="Pairing request not found")
                 status = expire_qr(db, row, time.time())
                 result: dict[str, Any] = {"status": status}
@@ -468,10 +464,10 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     def qr_cancel(request: Request, id: str = Query(min_length=1, max_length=64), poll_token: str = Query(min_length=20, max_length=128)):
         require_json(request)
         candidate = token_hash(poll_token)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute("SELECT * FROM qr_requests WHERE id=?", (id,)).fetchone()
+                row = db.execute("SELECT * FROM qr_requests WHERE id=? FOR UPDATE" if db.dialect == "postgresql" else "SELECT * FROM qr_requests WHERE id=?", (id,)).fetchone()
                 if row is None or not hmac.compare_digest(row["poll_hash"], candidate): raise HTTPException(status_code=404, detail="Pairing request not found")
                 status = expire_qr(db, row, time.time())
                 if status not in ("pending", "approved"): raise HTTPException(status_code=409, detail=f"Pairing request is {status}")
@@ -485,20 +481,20 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     @app.post("/api/v1/me/favorites")
     def add_favorite(body: FavoriteBody, request: Request, auth: dict[str, Any] = Depends(require_auth)):
         require_json(request)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             if not db.execute("SELECT 1 FROM anime WHERE id=?", (body.anime_id,)).fetchone(): raise HTTPException(status_code=404, detail="Anime not found")
             db.execute("INSERT OR IGNORE INTO favorites(user_id,anime_id,created_at) VALUES(?,?,?)", (auth["user_id"], body.anime_id, now_iso()))
         return json_response({"anime_id": body.anime_id, "favorited": True}, 201)
 
     @app.get("/api/v1/me/favorites")
     def get_favorites(request: Request, auth: dict[str, Any] = Depends(require_auth)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             rows = db.execute("SELECT a.* FROM favorites f JOIN anime a ON a.id=f.anime_id WHERE f.user_id=? ORDER BY f.created_at DESC", (auth["user_id"],)).fetchall()
             return json_response({"items": [anime_row(db, row) for row in rows]})
 
     @app.delete("/api/v1/me/favorites/{anime_id}")
     def delete_favorite(anime_id: str, request: Request, auth: dict[str, Any] = Depends(require_auth)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             cur = db.execute("DELETE FROM favorites WHERE user_id=? AND anime_id=?", (auth["user_id"], anime_id))
         if not cur.rowcount: raise HTTPException(status_code=404, detail="Favorite not found")
         return json_response({"anime_id": anime_id, "favorited": False})
@@ -506,7 +502,7 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
     @app.post("/api/v1/me/history")
     def add_history(body: HistoryBody, request: Request, auth: dict[str, Any] = Depends(require_auth)):
         require_json(request)
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             if not db.execute("SELECT 1 FROM episodes WHERE id=? AND anime_id=?", (body.episode_id, body.anime_id)).fetchone(): raise HTTPException(status_code=404, detail="Episode not found for anime")
             updated = now_iso()
             db.execute("INSERT INTO history(user_id,anime_id,episode_id,position,duration,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,episode_id) DO UPDATE SET anime_id=excluded.anime_id,position=excluded.position,duration=excluded.duration,updated_at=excluded.updated_at",
@@ -515,31 +511,31 @@ def create_app(db_path: str | None = None, *, public_base_url: str | None = None
 
     @app.get("/api/v1/me/history")
     def get_history(request: Request, auth: dict[str, Any] = Depends(require_auth)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             rows = db.execute("SELECT h.anime_id,h.episode_id,h.position,h.duration,h.updated_at,a.title AS anime_title,e.title AS episode_title FROM history h JOIN anime a ON a.id=h.anime_id JOIN episodes e ON e.id=h.episode_id WHERE h.user_id=? ORDER BY h.updated_at DESC", (auth["user_id"],)).fetchall()
         return json_response({"items": [dict(r) for r in rows]})
 
     @app.delete("/api/v1/me/history/{episode_id}")
     def delete_history(episode_id: str, request: Request, auth: dict[str, Any] = Depends(require_auth)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             cur = db.execute("DELETE FROM history WHERE user_id=? AND episode_id=?", (auth["user_id"], episode_id))
         if not cur.rowcount: raise HTTPException(status_code=404, detail="History item not found")
         return json_response({"episode_id": episode_id, "deleted": True})
 
     @app.get("/api/v1/me/devices")
     def get_devices(request: Request, auth: dict[str, Any] = Depends(require_web)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             rows = db.execute("SELECT id,label,created_at FROM devices WHERE user_id=? ORDER BY created_at DESC", (auth["user_id"],)).fetchall()
         return json_response({"items": [dict(r) for r in rows]})
 
     @app.delete("/api/v1/me/devices/{device_id}")
     def delete_device(device_id: str, request: Request, auth: dict[str, Any] = Depends(require_web)):
-        with db_for(request.app.state.db_path) as db:
+        with db_for(request.app.state.db_target) as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT session_hash FROM devices WHERE id=? AND user_id=?", (device_id, auth["user_id"])).fetchone()
+            row = db.execute("SELECT session_hash FROM devices WHERE id=? AND user_id=? FOR UPDATE" if db.dialect == "postgresql" else "SELECT session_hash FROM devices WHERE id=? AND user_id=?", (device_id, auth["user_id"])).fetchone()
             if not row:
                 db.execute("ROLLBACK"); raise HTTPException(status_code=404, detail="Device not found")
-            if row["session_hash"]: db.execute("UPDATE sessions SET revoked=1 WHERE token_hash=?", (row["session_hash"],))
+            if row["session_hash"]: db.execute("UPDATE sessions SET revoked=? WHERE token_hash=?", (True, row["session_hash"]))
             db.execute("DELETE FROM devices WHERE id=? AND user_id=?", (device_id, auth["user_id"]))
             db.execute("COMMIT")
         return json_response({"id": device_id, "deleted": True})
