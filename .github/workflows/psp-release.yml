@@ -1,0 +1,39 @@
+name: Build PSP release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: psp-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    name: Build and upload EBOOT.PBP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Build with PSPDEV
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace/psp-client \
+            pspdev/pspdev:latest \
+            sh -lc 'make clean && make'
+
+      - name: Verify EBOOT.PBP
+        run: test -s psp-client/EBOOT.PBP
+
+      - name: Attach EBOOT.PBP to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG_NAME" psp-client/EBOOT.PBP --clobber
