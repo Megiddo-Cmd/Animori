@@ -61,6 +61,8 @@ Each PSP result is checked for a negative error and curl for `CURLE_OK`. Success
 
 The user chooses an existing infrastructure profile index from `1` through `10`. Profiles must already be configured and usable in XMB. There is no automatic choice or credential entry. `net_connect()` checks the WLAN switch before connecting and throughout polling. It uses a 20-second monotonic budget, with 100 ms polling. The budget includes disconnecting a previous profile. Reconnecting the already active, owned profile does not call `sceNetApctlConnect()` again. A failed/cancelled connection attempt requests a disconnect.
 
+In the PSP app, open **Settings**, select **Wi-Fi profile** and change the profile with Left/Right, then select **Wi-Fi connection** and press Circle. This connects the saved XMB profile on the network worker and displays its specific failure reason when it cannot connect. It does not scan for access points or enter new credentials; configure a profile in XMB first. Catalog and login actions also connect the selected profile automatically.
+
 AP/router compatibility remains a hardware matter: use an access point and security configuration the PSP itself supports. This module cannot add support for newer Wi-Fi radios or security modes.
 
 ## HTTPS and URL rules

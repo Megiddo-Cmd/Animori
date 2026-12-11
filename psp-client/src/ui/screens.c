@@ -194,18 +194,20 @@ static void login(struct ScreenState *s) {
 }
 static void settings_screen(struct ScreenState *s) {
   render_text(12, 37, "설정 / 방향키 변경 · 동그라미 실행", COL_TEXT, 456);
-  char rows[9][192];
+  char rows[10][192];
   snprintf(rows[0], 192, "Wi-Fi 프로필: %d", settings.wifi_profile);
   snprintf(rows[1], 192, "아날로그 데드존: %d", settings.analog_deadzone);
   snprintf(rows[2], 192, "반복 시작: %d ms", settings.repeat_delay);
   snprintf(rows[3], 192, "반복 간격: %d ms", settings.repeat_rate);
-  snprintf(rows[4], 192, "서버 카탈로그 새로고침");
-  snprintf(rows[5], 192, "QR 로그인 / 계정 전환");
-  snprintf(rows[6], 192, "보관함 · 기록 서버 동기화");
-  snprintf(rows[7], 192, "로그아웃 및 서버 세션 폐기");
-  snprintf(rows[8], 192, "로컬 테스트 영상 재생");
-  int first = s->setting >= 5 ? 4 : 0;
-  for (int i = first; i < first + 5 && i < 9; i++) {
+  snprintf(rows[4], 192, "Wi-Fi 연결: %s · 프로필 %d",
+           s->wifi_connected ? "연결됨" : "연결 필요", settings.wifi_profile);
+  snprintf(rows[5], 192, "서버 카탈로그 새로고침");
+  snprintf(rows[6], 192, "QR 로그인 / 계정 전환");
+  snprintf(rows[7], 192, "보관함 · 기록 서버 동기화");
+  snprintf(rows[8], 192, "로그아웃 및 서버 세션 폐기");
+  snprintf(rows[9], 192, "로컬 테스트 영상 재생");
+  int first = s->setting >= 5 ? 5 : 0;
+  for (int i = first; i < first + 5 && i < 10; i++) {
     int y = 67 + (i - first) * 28;
     render_rect(12, y, 456, 25, s->setting == i ? RGB(54, 42, 82) : COL_PANEL);
     render_text(22, y + 4, rows[i], s->setting == i ? COL_PURPLE : COL_TEXT, 435);

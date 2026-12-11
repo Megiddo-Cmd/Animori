@@ -14,7 +14,7 @@ struct ScreenState {
   struct Keyboard keyboard;
   char query[96], message[160], qr_url[512], qr_code[16];
   unsigned long long qr_until;
-  int online, busy;
+  int online, busy, wifi_connected;
   struct Episode episodes[MAX_EPISODES];
   int episode_count, episode_selected;
 };

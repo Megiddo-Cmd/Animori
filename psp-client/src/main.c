@@ -37,7 +37,8 @@ enum {
   J_FAV_WRITE,
   J_HIST_WRITE,
   J_LOGOUT,
-  J_DOWNLOAD
+  J_DOWNLOAD,
+  J_WIFI_CONNECT
 };
 static struct {
   volatile int state;
@@ -81,6 +82,8 @@ static int worker(SceSize a, void *p) {
       job.state = 2;
       if (!net_connected() && net_connect(settings.wifi_profile) < 0)
         job.status = -1;
+      else if (job.kind == J_WIFI_CONNECT)
+        job.status = 200;
       else if (job.kind == J_DOWNLOAD)
         job.status =
             net_download(job.base, job.path, "cache/network-test.amv", 16 * 1024 * 1024) == 0 ? 200
@@ -348,7 +351,8 @@ static void completed(void) {
     return;
   }
   if (status < 200 || status >= 300) {
-    screen.online = 0;
+    screen.online = status >= 200 && status < 600;
+    screen.wifi_connected = status > 0;
     if (status == 401) {
       message("세션 만료 또는 폐기: 다시 로그인하세요.");
       settings.session[0] = 0;
@@ -358,12 +362,22 @@ static void completed(void) {
       filter();
     } else if (kind == J_LOGOUT)
       message("오프라인: 서버 폐기는 재연결 시 재시도합니다.");
+    else if (net_error()[0])
+      message(net_error());
     else
       message("연결 실패 / 로컬 캐시를 계속 사용합니다.");
     next_sync = sceKernelGetSystemTimeWide() + 10000000;
     return;
   }
   screen.online = 1;
+  screen.wifi_connected = 1;
+  if (kind == J_WIFI_CONNECT) {
+    screen.online = 0;
+    char connected[80];
+    snprintf(connected, sizeof connected, "Wi-Fi 연결 완료 · 프로필 %d", settings.wifi_profile);
+    message(connected);
+    return;
+  }
   cJSON *r = kind == J_DOWNLOAD ? NULL : cJSON_Parse(job.response);
   if (kind == J_CATALOG) {
     if (catalog_parse(job.response) >= 0) {
@@ -561,11 +575,21 @@ static void settings_action(int direction, int activate) {
   }
   if (!activate)
     return;
-  if (i == 4)
+  if (i == 4) {
+    if (submit(J_WIFI_CONNECT, "GET", "/", NULL, NULL, 0, 0) < 0)
+      message("다른 네트워크 작업이 끝난 뒤 다시 연결하세요.");
+    else {
+      char connecting[80];
+      snprintf(connecting, sizeof connecting, "Wi-Fi 프로필 %d 연결 중", settings.wifi_profile);
+      message(connecting);
+    }
+    return;
+  }
+  if (i == 5)
     submit(J_CATALOG, "GET", "/api/v1/psp/catalog", NULL, NULL, 0, 0);
-  else if (i == 5)
+  else if (i == 6)
     request_qr();
-  else if (i == 6) {
+  else if (i == 7) {
     if (!settings.session[0])
       message("로그인 후 서버 동기화를 사용하세요.");
     else {
@@ -573,9 +597,9 @@ static void settings_action(int direction, int activate) {
       next_sync = 0;
       message("서버 동기화 요청");
     }
-  } else if (i == 7)
+  } else if (i == 8)
     begin_logout();
-  else if (i == 8) {
+  else if (i == 9) {
     if (!anime_count)
       return;
     screen.detail = 0;
@@ -738,9 +762,9 @@ static void handle(unsigned p) {
   }
   if (screen.tab == 5) {
     if (p & PSP_CTRL_UP)
-      screen.setting = (screen.setting + 8) % 9;
+      screen.setting = (screen.setting + 9) % 10;
     if (p & PSP_CTRL_DOWN)
-      screen.setting = (screen.setting + 1) % 9;
+      screen.setting = (screen.setting + 1) % 10;
     if (p & PSP_CTRL_LEFT)
       settings_action(-1, 0);
     if (p & PSP_CTRL_RIGHT)
