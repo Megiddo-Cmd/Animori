@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "a009-s01-e01",
+      "anime_id": "a009",
+      "number": 1,
+      "title": "Napping Dragon, Busy Village: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a009-s01-e02",
+      "anime_id": "a009",
+      "number": 2,
+      "title": "Napping Dragon, Busy Village: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a009-s01-e03",
+      "anime_id": "a009",
+      "number": 3,
+      "title": "Napping Dragon, Busy Village: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a009-s02-e01",
+      "anime_id": "a009",
+      "number": 1,
+      "title": "Napping Dragon, Busy Village: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a009-s02-e02",
+      "anime_id": "a009",
+      "number": 2,
+      "title": "Napping Dragon, Busy Village: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a009-s02-e03",
+      "anime_id": "a009",
+      "number": 3,
+      "title": "Napping Dragon, Busy Village: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    }
+  ]
+}

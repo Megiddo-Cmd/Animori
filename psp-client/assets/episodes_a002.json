@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "a002-s01-e01",
+      "anime_id": "a002",
+      "number": 1,
+      "title": "The Quiet Meteorologist: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a002-s01-e02",
+      "anime_id": "a002",
+      "number": 2,
+      "title": "The Quiet Meteorologist: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a002-s01-e03",
+      "anime_id": "a002",
+      "number": 3,
+      "title": "The Quiet Meteorologist: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a002-s02-e01",
+      "anime_id": "a002",
+      "number": 1,
+      "title": "The Quiet Meteorologist: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a002-s02-e02",
+      "anime_id": "a002",
+      "number": 2,
+      "title": "The Quiet Meteorologist: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a002-s02-e03",
+      "anime_id": "a002",
+      "number": 3,
+      "title": "The Quiet Meteorologist: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "items": [
+    {
+      "id": "a001-s01-e01",
+      "anime_id": "a001",
+      "number": 1,
+      "title": "Sky Lantern Archive: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s01-e02",
+      "anime_id": "a001",
+      "number": 2,
+      "title": "Sky Lantern Archive: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s01-e03",
+      "anime_id": "a001",
+      "number": 3,
+      "title": "Sky Lantern Archive: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s02-e01",
+      "anime_id": "a001",
+      "number": 1,
+      "title": "Sky Lantern Archive: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s02-e02",
+      "anime_id": "a001",
+      "number": 2,
+      "title": "Sky Lantern Archive: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s02-e03",
+      "anime_id": "a001",
+      "number": 3,
+      "title": "Sky Lantern Archive: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s03-e01",
+      "anime_id": "a001",
+      "number": 1,
+      "title": "Sky Lantern Archive: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s03-e02",
+      "anime_id": "a001",
+      "number": 2,
+      "title": "Sky Lantern Archive: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a001-s03-e03",
+      "anime_id": "a001",
+      "number": 3,
+      "title": "Sky Lantern Archive: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "a004-s01-e01",
+      "anime_id": "a004",
+      "number": 1,
+      "title": "Paper Moon Detectives: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a004-s01-e02",
+      "anime_id": "a004",
+      "number": 2,
+      "title": "Paper Moon Detectives: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a004-s01-e03",
+      "anime_id": "a004",
+      "number": 3,
+      "title": "Paper Moon Detectives: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    }
+  ]
+}

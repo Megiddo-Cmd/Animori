@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "a006-s01-e01",
+      "anime_id": "a006",
+      "number": 1,
+      "title": "Clockwork Orchard: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a006-s01-e02",
+      "anime_id": "a006",
+      "number": 2,
+      "title": "Clockwork Orchard: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a006-s01-e03",
+      "anime_id": "a006",
+      "number": 3,
+      "title": "Clockwork Orchard: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    }
+  ]
+}

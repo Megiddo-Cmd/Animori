@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "a003-s01-e01",
+      "anime_id": "a003",
+      "number": 1,
+      "title": "Moss-Covered Mecha Club: First Light",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a003-s01-e02",
+      "anime_id": "a003",
+      "number": 2,
+      "title": "Moss-Covered Mecha Club: A Map of Clouds",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    },
+    {
+      "id": "a003-s01-e03",
+      "anime_id": "a003",
+      "number": 3,
+      "title": "Moss-Covered Mecha Club: The Long Way Home",
+      "duration": 8,
+      "video_url": "/media/test.amv"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "transport": "local Vite proxy -> trusted HTTPS header -> FastAPI",
+  "qr_flow": "register, inspect, explicit approve, one-time poll, favorite, owner revoke, 401 verified",
+  "ok": true,
+  "physical_psp": false,
+  "phone_browser": false
+}

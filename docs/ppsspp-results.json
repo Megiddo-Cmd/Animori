@@ -1,0 +1,58 @@
+[
+  {
+    "mode": "boot",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 0.849,
+    "log": "ppsspp-boot.log",
+    "image": "psp-boot.png"
+  },
+  {
+    "mode": "detail",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 0.344,
+    "log": "ppsspp-detail.log",
+    "image": "psp-detail.png"
+  },
+  {
+    "mode": "search",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 0.318,
+    "log": "ppsspp-search.log",
+    "image": "psp-search.png"
+  },
+  {
+    "mode": "library",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 0.325,
+    "log": "ppsspp-library.log",
+    "image": "psp-library.png"
+  },
+  {
+    "mode": "selftest",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 0.833,
+    "log": "ppsspp-selftest.log",
+    "image": "psp-selftest.png"
+  },
+  {
+    "mode": "player",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 1.808,
+    "log": "ppsspp-player.log",
+    "image": "psp-player.png"
+  },
+  {
+    "mode": "resume",
+    "ok": true,
+    "exit_code": 0,
+    "wall_seconds": 1.39,
+    "log": "ppsspp-resume.log",
+    "image": "psp-resume.png"
+  }
+]
