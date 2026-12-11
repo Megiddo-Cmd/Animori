@@ -9,6 +9,11 @@ on:
         description: Existing GitHub Release tag to build and attach EBOOT.PBP to
         required: true
         type: string
+      source_ref:
+        description: Source branch or commit to build (main by default)
+        required: false
+        default: main
+        type: string
 
 permissions:
   contents: write
@@ -22,10 +27,10 @@ jobs:
     name: Build and upload EBOOT.PBP
     runs-on: ubuntu-latest
     steps:
-      - name: Check out release tag
+      - name: Check out build source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag_name }}
+          ref: ${{ github.event.release.tag_name || inputs.source_ref || inputs.tag_name }}
 
       - name: Build with PSPDEV
         run: |

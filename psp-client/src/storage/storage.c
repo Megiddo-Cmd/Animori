@@ -9,6 +9,12 @@ struct Settings settings;
 struct Library library;
 #define SET_MAGIC 0x31534d41u
 #define LIB_MAGIC 0x314c4d41u
+#define DEFAULT_API_URL "https://animori-api.vercel.app"
+static int is_placeholder_server_url(const char *url) {
+  return !strcmp(url, "https://YOUR-SERVER.example") ||
+         !strcmp(url, "https://YOUR-SEVER.example") ||
+         !strcmp(url, "https://animori.example.com");
+}
 static char library_path[160];
 static int save(const char *path, const void *data, size_t size) {
   char temp[192], backup[192];
@@ -87,20 +93,26 @@ void storage_set_user(const char *id) {
 void storage_init(void) {
   sceIoMkdir("data", 0777);
   sceIoMkdir("cache", 0777);
+  int settings_changed = 0;
   memset(&settings, 0, sizeof settings);
   if (load("data/settings.bin", &settings, sizeof settings) < 0 || settings.magic != SET_MAGIC ||
       settings.version != 1) {
     memset(&settings, 0, sizeof settings);
     settings.magic = SET_MAGIC;
     settings.version = 1;
-    snprintf(settings.base_url, sizeof settings.base_url, "https://YOUR-SERVER.example");
+    snprintf(settings.base_url, sizeof settings.base_url, "%s", DEFAULT_API_URL);
     settings.wifi_profile = 1;
     settings.analog_deadzone = 40;
     settings.repeat_delay = 350;
     settings.repeat_rate = 120;
     settings.transition_frames = 3;
+    settings_changed = 1;
   }
   settings.base_url[255] = 0;
+  if (!settings.base_url[0] || is_placeholder_server_url(settings.base_url)) {
+    snprintf(settings.base_url, sizeof settings.base_url, "%s", DEFAULT_API_URL);
+    settings_changed = 1;
+  }
   settings.session[127] = 0;
   settings.revocation_token[127] = 0;
   settings.user_id[63] = 0;
@@ -117,11 +129,18 @@ void storage_init(void) {
     char line[256];
     if (fgets(line, sizeof line, f)) {
       line[strcspn(line, "\r\n")] = 0;
-      if (!strncmp(line, "https://", 8))
-        snprintf(settings.base_url, sizeof settings.base_url, "%s", line);
+      if (!strncmp(line, "https://", 8)) {
+        const char *configured_url = is_placeholder_server_url(line) ? DEFAULT_API_URL : line;
+        if (strcmp(settings.base_url, configured_url)) {
+          snprintf(settings.base_url, sizeof settings.base_url, "%s", configured_url);
+          settings_changed = 1;
+        }
+      }
     }
     fclose(f);
   }
+  if (settings_changed)
+    storage_save_settings();
   char id[64];
   snprintf(id, sizeof id, "%s", settings.session[0] ? settings.user_id : "");
   storage_set_user(id);

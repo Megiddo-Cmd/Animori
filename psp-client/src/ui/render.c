@@ -21,8 +21,8 @@ void render_init(void) {
   buffers[0] = (uint32_t *)((uintptr_t)vram | 0x40000000u);
   buffers[1] = buffers[0] + FRAME;
   memset(buffers[0], 0, FRAME * 8);
-  screen = buffers[0];
-  current = 0;
+  current = 1;
+  screen = buffers[current];
   sceDisplaySetMode(0, 480, 272);
   sceDisplaySetFrameBuf((void *)vram, STRIDE, PSP_DISPLAY_PIXEL_FORMAT_8888,
                         PSP_DISPLAY_SETBUF_IMMEDIATE);
@@ -51,7 +51,7 @@ void render_begin(uint32_t color) {
 void render_end(void) {
   sceDisplayWaitVblankStart();
   sceDisplaySetFrameBuf((void *)((uintptr_t)buffers[current] & ~0x40000000u), STRIDE,
-                        PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+                        PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_IMMEDIATE);
   current ^= 1;
 }
 void render_rect(int x, int y, int w, int h, uint32_t color) {

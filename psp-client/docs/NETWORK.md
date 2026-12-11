@@ -67,6 +67,8 @@ AP/router compatibility remains a hardware matter: use an access point and secur
 
 The base must begin with the exact lowercase string `https://`. An ASCII DNS name or IPv4-style hostname and an optional decimal port `1..65535` are accepted. IPv6 literals, URL credentials, authority escapes, base queries, fragments and malformed host labels are rejected. The base may include a fixed path prefix.
 
+New installs use the shared API origin `https://animori-api.vercel.app`. If an older `data/settings.bin` or `server.txt` contains one of the shipped example placeholders, startup migrates it to this origin and saves the updated settings. A real HTTPS URL in `server.txt` continues to override the built-in origin.
+
 The request path is relative to that prefix. One leading slash is allowed; it does not reset the base prefix. For example, base `https://service.example/api/` plus path `/catalog` produces `https://service.example/api/catalog`. Empty paths are allowed and produce the base's directory URL. The complete URL must fit in 2,048 bytes including its NUL terminator.
 
 Absolute URLs, a leading `//`, doubled path slashes, `.`/`..` segments, fragments, backslashes, whitespace and control characters are rejected. Percent escapes must be well formed. Escaped path dots, separators, colons, question marks, fragments and percent signs are rejected conservatively, including double-encoded traversal patterns. Queries may contain correctly escaped data; they cannot replace the authority. Non-ASCII URL text must be percent encoded. The configured base is trusted application/user configuration; accepting it does not establish a domain allowlist.
