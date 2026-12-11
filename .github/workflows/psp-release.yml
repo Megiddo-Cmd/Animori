@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: psp-release-${{ github.event.release.tag_name }}
+  group: psp-release-${{ github.event.release.tag_name || inputs.tag_name }}
   cancel-in-progress: false
 
 jobs:
