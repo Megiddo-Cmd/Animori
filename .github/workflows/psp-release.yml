@@ -3,6 +3,12 @@ name: Build PSP release
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Existing GitHub Release tag to build and attach EBOOT.PBP to
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -19,7 +25,7 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.release.tag_name || inputs.tag_name }}
 
       - name: Build with PSPDEV
         run: |
@@ -27,7 +33,14 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/workspace" \
             --workdir /workspace/psp-client \
             pspdev/pspdev:latest \
-            sh -lc 'make clean && make'
+            sh -c 'set -eu
+              export PSPDEV="${PSPDEV:-/usr/local/pspdev}"
+              export PATH="$PSPDEV/bin:$PATH"
+              command -v psp-config
+              pspsdk="$(psp-config --pspsdk-path)"
+              test -f "$pspsdk/lib/build.mak"
+              printf "PSPSDK=%s\n" "$pspsdk"
+              make clean && make'
 
       - name: Verify EBOOT.PBP
         run: test -s psp-client/EBOOT.PBP
@@ -35,5 +48,5 @@ jobs:
       - name: Attach EBOOT.PBP to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.event.release.tag_name }}
+          TAG_NAME: ${{ github.event.release.tag_name || inputs.tag_name }}
         run: gh release upload "$TAG_NAME" psp-client/EBOOT.PBP --clobber
