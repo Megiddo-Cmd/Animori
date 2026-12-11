@@ -49,9 +49,9 @@ void render_begin(uint32_t color) {
       screen[y * STRIDE + x] = color;
 }
 void render_end(void) {
-  sceDisplayWaitVblankStart();
   sceDisplaySetFrameBuf((void *)((uintptr_t)buffers[current] & ~0x40000000u), STRIDE,
-                        PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_IMMEDIATE);
+                        PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+  sceDisplayWaitVblankStart();
   current ^= 1;
 }
 void render_rect(int x, int y, int w, int h, uint32_t color) {
