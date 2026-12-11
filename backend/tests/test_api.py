@@ -3,6 +3,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+import app as app_module
 from app import create_app
 
 
@@ -24,6 +25,18 @@ def register(client, email="a@example.test", password="correct horse battery sta
 
 def auth(token):
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_prefixed_neon_database_url_is_used_when_database_url_unset(monkeypatch):
+    neon_url = "postgresql://neon:pass@example.test/neon?sslmode=require"
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("ANOMORI_API_DATABASE_URL", neon_url)
+    monkeypatch.setattr(app_module, "initialize_database", lambda *_: None)
+    monkeypatch.setattr(app_module, "initialize_catalog", lambda *_: None)
+
+    configured = create_app(cors_origins=[])
+
+    assert configured.state.db_target == neon_url
 
 
 def create_qr(client):

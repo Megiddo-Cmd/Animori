@@ -190,7 +190,7 @@ def create_app(db_path: str | None = None, *, database_url: str | None = None,
     if db_path is not None and database_url is not None:
         raise ValueError("Set either db_path or database_url, not both")
     if database_url is None and db_path is None:
-        database_url = os.environ.get("DATABASE_URL")
+        database_url = os.environ.get("DATABASE_URL") or os.environ.get("ANOMORI_API_DATABASE_URL")
     if database_url:
         db_target = normalize_database_url(database_url)
     else:

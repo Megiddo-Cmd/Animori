@@ -23,13 +23,13 @@ pytest -q
 
 ## PostgreSQL 연결
 
-Vercel Marketplace에서 Neon 또는 PostgreSQL 공급자를 연결하고, 공급자가 발급한 **pooled/transaction-pooling** 접속 URL을 API 프로젝트의 `DATABASE_URL` 환경 변수로 등록합니다. URL은 빌드 설정이 아닌 런타임 설정으로 두고, 공급자 URL에 `sslmode=require`가 포함되는지 확인합니다. 비밀번호를 코드, `.env.example`, Git 커밋 또는 프런트엔드 `VITE_*` 변수에 넣지 마세요.
+Vercel Marketplace에서 Neon 또는 PostgreSQL 공급자를 연결하고, 공급자가 발급한 **pooled/transaction-pooling** 접속 URL을 API 프로젝트의 `DATABASE_URL` 환경 변수로 등록합니다. Vercel Neon 연결이 프로젝트 접두사를 붙이는 경우 `ANOMORI_API_DATABASE_URL`도 읽습니다. URL은 빌드 설정이 아닌 런타임 설정으로 두고, 공급자 URL에 `sslmode=require`가 포함되는지 확인합니다. 비밀번호를 코드, `.env.example`, Git 커밋 또는 프런트엔드 `VITE_*` 변수에 넣지 마세요.
 
 시작할 때 `migrations/NNN_*.sql`을 순서대로 적용합니다. 적용 버전과 SHA-256 체크섬은 `animori_schema_migrations`에 기록됩니다. 이미 적용한 마이그레이션은 수정하지 말고 다음 번호의 파일을 추가하세요. 첫 PostgreSQL 연결 계정에는 테이블·인덱스 생성 권한이 필요합니다. 서버리스 인스턴스별 연결 풀은 기본 최대 3개이며 `DATABASE_POOL_MAX_SIZE`로 조정할 수 있습니다.
 
 Vercel에는 백엔드 프로젝트의 Root Directory를 `backend`로, FastAPI 진입점을 `app.py`로 설정합니다. 런타임 환경 변수에는 다음을 넣습니다.
 
-- `DATABASE_URL`: PostgreSQL 공급자의 pooled URL
+- `DATABASE_URL` 또는 `ANOMORI_API_DATABASE_URL`: PostgreSQL 공급자의 pooled URL
 - `PUBLIC_BASE_URL`: QR 승인 페이지를 제공하는 웹사이트의 HTTPS 주소
 - `CORS_ORIGINS`: 그 웹사이트 origin의 정확한 목록(쉼표 구분)
 - 선택 설정 `DATABASE_POOL_MAX_SIZE`: 인스턴스별 DB 연결 최대 수(기본값 `3`)
@@ -38,11 +38,11 @@ DB URL이나 비밀번호를 설정에 복사하지 않고 Vercel 대시보드�
 
 ## 웹 클라이언트 API 주소
 
-로컬 개발은 Vite가 `/api/v1`을 `127.0.0.1:8000`으로 프록시합니다. 프런트엔드와 API를 별도 Vercel 프로젝트로 배포할 때 웹 프로젝트의 빌드 환경 변수 `VITE_API_BASE_URL`에 API origin(예: `https://animori-api.example`)을 설정합니다. API 서버의 `CORS_ORIGINS`에는 웹사이트 origin을 별도로 등록해야 합니다. 변경된 프런트 빌드 변수는 새 배포에 반영됩니다.
+로컬 개발은 Vite가 `/api/v1`을 `127.0.0.1:8000`으로 프록시합니다. 프런트엔드와 API를 별도 Vercel 프로젝트로 배포할 때 웹 프로젝트의 빌드 환경 변수 `VITE_API_BASE_URL`에 API origin(예: `https://animori-api.vercel.app`)을 설정합니다. API 서버의 `CORS_ORIGINS`에는 웹사이트 origin을 별도로 등록해야 합니다. 변경된 프런트 빌드 변수는 새 배포에 반영됩니다.
 
 ## 환경 변수와 보안
 
-- `DATABASE_URL`: 설정되면 PostgreSQL을 선택합니다. 비우면 SQLite를 사용합니다.
+- `DATABASE_URL` 또는 `ANOMORI_API_DATABASE_URL`: 설정되면 PostgreSQL을 선택합니다. 둘 다 비우면 SQLite를 사용합니다.
 - `DATABASE_PATH`: SQLite 파일 경로(기본 `backend/laftel_psp.sqlite3`).
 - `DATABASE_POOL_MAX_SIZE`: 서버리스 인스턴스별 PostgreSQL 풀 크기(1–20, 기본 3).
 - `PUBLIC_BASE_URL`: QR 승인 링크의 웹사이트 기준 URL. 프로덕션은 HTTPS를 사용합니다.
