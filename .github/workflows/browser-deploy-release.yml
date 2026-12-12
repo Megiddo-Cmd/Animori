@@ -1,82 +1,95 @@
-name: Animori browser CI and commit releases
+name: Animori PSP build and releases
 
 on:
   push:
     branches:
       - main
-      - animori/browser-core
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Test and build static browser
+  host-tests:
+    name: Tilefinch host regression tests
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
+      - name: Check out Animori and pinned engine
         uses: actions/checkout@v7
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
         with:
-          version: 10.11.0
+          submodules: recursive
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Install host build tools
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libcurl4-openssl-dev libssl-dev python3
+
+      - name: Apply Animori engine patch
+        run: ./scripts/apply-tilefinch-patch.sh
+
+      - name: Configure and run host tests
+        run: |
+          cmake --preset dev -S engine/tilefinch -DPSP_BROWSER_ENABLE_WEB_FONTS=OFF -DPSP_BROWSER_ENABLE_GIF=OFF -DPSP_BROWSER_USE_COMPILER_CACHE=OFF '-DCMAKE_C_FLAGS=-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE'
+          cmake --build engine/tilefinch/build-preset-dev --target tilefinch-browser-profile-tests tilefinch-omnibox-tests --parallel 2
+          ctest --test-dir engine/tilefinch/build-preset-dev -R 'tilefinch-browser-profile-tests|tilefinch-omnibox-tests' --output-on-failure
+
+  psp-build:
+    name: Cross-compile PSP EBOOT and install ZIP
+    runs-on: ubuntu-latest
+    container:
+      image: pspdev/pspdev:latest
+    steps:
+      - name: Check out Animori and pinned engine
+        uses: actions/checkout@v7
         with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: web-client/pnpm-lock.yaml
+          submodules: recursive
 
-      - name: Install dependencies
-        working-directory: web-client
-        run: pnpm install --frozen-lockfile
+      - name: Find PSPDEV and build Animori
+        shell: bash
+        run: |
+          for candidate in "${PSPDEV:-}" /opt/pspdev /usr/local/pspdev /usr/pspdev; do
+            if [[ -n "$candidate" && -f "$candidate/psp/share/pspdev.cmake" ]]; then
+              export PSPDEV="$candidate"
+              break
+            fi
+          done
+          if [[ -z "${PSPDEV:-}" || ! -f "$PSPDEV/psp/share/pspdev.cmake" ]]; then
+            echo "PSPDEV toolchain was not found in the build container." >&2
+            exit 2
+          fi
+          ./scripts/build-psp.sh
 
-      - name: Run tests
-        working-directory: web-client
-        run: pnpm test
-
-      - name: Build production site
-        working-directory: web-client
-        run: pnpm build
-
-      - name: Package static site
-        run: zip -qr "../animori-browser-${GITHUB_SHA}.zip" .
-        working-directory: web-client/dist
-
-      - name: Upload release bundle for release job
+      - name: Upload PSP install ZIP
         uses: actions/upload-artifact@v7
         with:
-          name: animori-release-${{ github.sha }}
-          path: web-client/animori-browser-${{ github.sha }}.zip
+          name: animori-psp-${{ github.sha }}
+          path: build/Animori-PSP-${{ github.sha }}.zip
           if-no-files-found: error
           retention-days: 1
 
   release:
-    name: Publish commit build ZIP
-    needs: build
+    name: Publish commit-specific PSP release
+    needs:
+      - host-tests
+      - psp-build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download release bundle
-        uses: actions/download-artifact@v7
+      - name: Download PSP package
+        uses: actions/download-artifact@v8
         with:
-          name: animori-release-${{ github.sha }}
+          name: animori-psp-${{ github.sha }}
           path: release-assets
 
-      - name: Create or update commit-specific release
+      - name: Create or update commit release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: browser-${{ github.sha }}
+          tag_name: animori-${{ github.sha }}
           target_commitish: ${{ github.sha }}
-          name: Animori browser build ${{ github.sha }}
+          name: Animori PSP build ${{ github.sha }}
           body: |
-            Automated static browser build from commit `${{ github.sha }}`.
+            Automatic PSP build from commit `${{ github.sha }}` on `main`.
 
-            The attached ZIP contains the production static site.
+            The ZIP contains the PSP install tree. Extract its `Animori` folder into `PSP/GAME/` on a Memory Stick. Streaming links open official HTTPS destinations; provider playback is not guaranteed on PSP.
           generate_release_notes: true
           overwrite_files: true
-          files: release-assets/animori-browser-${{ github.sha }}.zip
+          files: release-assets/Animori-PSP-${{ github.sha }}.zip

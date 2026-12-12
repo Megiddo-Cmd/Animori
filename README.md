@@ -1,34 +1,47 @@
-# Animori Browser
+# Animori for PSP
 
-애니메이션 스트리밍 서비스를 위한 HTTPS 전용 브라우저 셸입니다. 서비스 도메인 허용 목록, 주소 라우팅 코어, 기기 로컬 방문 기록·북마크, 사용자 테마를 제공합니다.
+Animori is an anime-streaming-oriented HTTPS browser homebrew for PlayStation Portable. It is built on the open-source [Tilefinch browser engine](https://github.com/stjanovitz/tilefinch), pinned at v0.1.59 with a small Animori patch set. The browser provides a generated Animori start page, provider shortcuts, address-bar aliases, and four packaged themes.
 
-## 기능
+## Features
 
-- Laftel, Crunchyroll, Netflix, Disney+, Prime Video의 공식 도메인으로만 라우팅
-- HTTPS만 허용하고 임의 도메인, 평문 HTTP, 주소 내 계정 정보를 거부
-- 선택한 서비스로 애니메이션 검색어 전달
-- 다크·라이트 모드 및 미드나잇·페이퍼·플럼·오션 테마
-- 방문 기록, 북마크, 테마를 현재 브라우저의 로컬 저장소에 보관
-- 외부 서비스의 로그인·재생·계정 데이터는 Animori에서 수집하지 않음
+- Animori start page with Laftel, Crunchyroll, Netflix, Disney+, and Prime Video links.
+- Type `laftel`, `crunchyroll`, `netflix`, `disney+`, or `prime video` in the address bar to open that provider directly.
+- Four named chrome palettes in Settings → Themes: **Netflix Red**, **Laftel Purple**, **Disney Deep Mint**, and **Crunchyroll Orange**. The first-run default is Netflix Red; the choice is saved in the browser profile.
+- Tilefinch’s HTTPS transport, HTML/CSS/JavaScript engine, bookmarks, history, tabs, and browser settings remain available.
+- Upstream MIT license and third-party notices are included in the package.
 
-## 실행
+## Install
+
+Download the latest **Animori PSP ZIP** from [GitHub Releases](https://github.com/Megiddo-Cmd/Animori/releases). Extract the `Animori` folder into `ms0:/PSP/GAME/` (or the matching `PSP/GAME/` folder on your Memory Stick). In the PSP XMB, open **Game → Memory Stick → Animori**.
+
+The upstream engine targets PSP-2000/3000-class hardware; PSP-1000 is not supported by Tilefinch. A Wi-Fi connection is required for online browsing.
+
+## Build from source
+
+Clone this repository with its pinned engine submodule, then use the PSPDEV toolchain:
 
 ```sh
-cd web-client
-pnpm install --frozen-lockfile
-pnpm test
-pnpm build
-pnpm dev
+git clone --recurse-submodules https://github.com/Megiddo-Cmd/Animori.git
+cd Animori
+export PSPDEV=/path/to/pspdev
+./scripts/build-psp.sh
 ```
 
-## Vercel 배포
+The build script applies `patches/tilefinch/animori.patch`, fetches and verifies the upstream transport dependencies, builds the PSP EBOOT/install tree, and writes a ZIP under `build/`. GitHub Actions performs the same cross-build on pushes to `main` and uploads a commit-specific Release asset.
 
-Vercel에서 이 GitHub 저장소를 프로젝트로 연결하고 프로젝트 설정의 **Root Directory**를 `web-client`로 지정하세요. 프레임워크는 Vite, install command는 `pnpm install --frozen-lockfile`, build command는 `pnpm build`, output directory는 `dist`로 설정합니다. 프로젝트가 연결되면 Vercel이 설정에 따라 `main` push를 배포합니다. 이 저장소는 루트 URL(`/`) 기준으로 자산을 빌드합니다.
+To run upstream host tests after applying the patch:
 
-GitHub Actions는 `main` 및 `animori/browser-core` push에서 의존성을 고정 설치하고 테스트·프로덕션 빌드를 실행합니다. 빌드가 통과하면 각 커밋의 정적 사이트 ZIP을 고유한 `browser-<commit SHA>` 태그의 GitHub Release에 업로드합니다. Actions 워크플로는 Vercel 프로젝트 설정이나 배포를 변경하지 않습니다.
+```sh
+./scripts/apply-tilefinch-patch.sh
+cmake --preset dev -S engine/tilefinch -DPSP_BROWSER_ENABLE_WEB_FONTS=OFF -DPSP_BROWSER_ENABLE_GIF=OFF -DPSP_BROWSER_USE_COMPILER_CACHE=OFF '-DCMAKE_C_FLAGS=-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE'
+cmake --build engine/tilefinch/build-preset-dev --target tilefinch-browser-profile-tests tilefinch-omnibox-tests --parallel
+ctest --test-dir engine/tilefinch/build-preset-dev -R 'tilefinch-browser-profile-tests|tilefinch-omnibox-tests' --output-on-failure
+```
 
-## 브라우저 코어와 한계
+## Streaming compatibility
 
-`src/browserCore.ts`는 도메인 허용 목록과 HTTPS 검증을 담당하는 Animori의 자체 라우팅 코어입니다. 이 프로젝트는 웹앱이므로 독립적인 Chromium/WebKit 렌더링 엔진을 포함하지 않습니다. 일부 스트리밍 사이트는 브라우저 내 iframe 표시를 차단하므로, 그런 경우 화면의 **공식 서비스 열기**를 사용해 해당 서비스의 공식 사이트에서 로그인·재생하세요. DRM 우회, 보호 영상 추출, 프록시 재생, 비공식 카탈로그/API 접근은 하지 않습니다.
+Animori is a PSP browser, not a DRM bypass or service-specific native client. The listed providers’ current websites may require modern JavaScript, codecs, account flows, or DRM facilities that the PSP cannot provide. The shortcuts only open official HTTPS destinations; **Netflix, Disney+, Crunchyroll, Prime Video, or Laftel playback is not guaranteed**. The upstream engine is experimental, and compatibility depends on the PSP model, firmware, network, and the individual site.
 
-이 코드는 PSP 앱이 아닙니다. PSP 하드웨어·펌웨어는 현대 스트리밍 서비스의 웹 런타임, 코덱 및 DRM을 지원하지 않으므로 브라우저로 대체할 수 없습니다.
+## Licensing
+
+Animori’s project files retain their repository license. Tilefinch is MIT-licensed; its license and `THIRD_PARTY_NOTICES.md` are retained in `engine/tilefinch/` and staged into the install package. See the upstream notices for bundled dependency attributions.

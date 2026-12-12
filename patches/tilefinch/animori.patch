@@ -1,0 +1,161 @@
+diff --git a/cmake/TilefinchDependencies.cmake b/cmake/TilefinchDependencies.cmake
+index f69b24dc0c6407a02e8914ada979d4534d938f20..f301a593f80022c10faf5d04ddcccd5896e59c3c 100644
+--- a/cmake/TilefinchDependencies.cmake
++++ b/cmake/TilefinchDependencies.cmake
+@@ -256 +256 @@ set(PSP_BROWSER_NANOSVG_COVERAGE_PATCH
+-    "${CMAKE_CURRENT_SOURCE_DIR}/patches/nanosvg-239e102-coverage-hooks.patch")
++    "${CMAKE_CURRENT_SOURCE_DIR}/patches/animori-nanosvg-coverage-hooks.patch")
+diff --git a/cmake/TilefinchTargets.cmake b/cmake/TilefinchTargets.cmake
+index 4bf34808a55b8a829f8c14bc288534296270b3a3..2b29f80059064de90fb4864ba882614e1c24d0d4 100644
+--- a/cmake/TilefinchTargets.cmake
++++ b/cmake/TilefinchTargets.cmake
+@@ -338 +338 @@ if(PSP)
+-        TARGET tilefinch-launcher TITLE "Tilefinch"
++        TARGET tilefinch-launcher TITLE "Animori"
+diff --git a/patches/animori-nanosvg-coverage-hooks.patch b/patches/animori-nanosvg-coverage-hooks.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..aef6c5077e617a3f49c8045f78df1f53cfebb43e
+--- /dev/null
++++ b/patches/animori-nanosvg-coverage-hooks.patch
+@@ -0,0 +1,17 @@
++--- a/src/nanosvgrast.h
+++++ b/src/nanosvgrast.h
++@@ -1251,0 +1252,4 @@
+++#ifdef NANOSVG_RASTER_COVERAGE
+++            if (!NANOSVG_RASTER_COVERAGE(r, r->scanline, xmin, xmax, y))
+++                continue;
+++#endif
++@@ -1450,0 +1455,4 @@
+++
+++#ifdef NANOSVG_RASTER_SHAPE
+++        NANOSVG_RASTER_SHAPE(shape, w, h, scale);
+++#endif
++--- a/src/nanosvg.h
+++++ b/src/nanosvg.h
++@@ -1912 +1912 @@
++-	} else if (strcmp(name, "fill-rule") == 0) {
+++	} else if (strcmp(name, "fill-rule") == 0 || strcmp(name, "clip-rule") == 0) {
+diff --git a/src/browser_profile.c b/src/browser_profile.c
+index 98ac7713073bf2d2b1e796d86c9b43dbf076fc24..4614ae783ed1b15a7f9a3de6e5c6f35ad53a3362 100644
+--- a/src/browser_profile.c
++++ b/src/browser_profile.c
+@@ -415,0 +416,4 @@ BrowserProfile *browser_profile_create(Budget *budget)
++    profile->custom_homepage_enabled = true;
++    profile->chrome_theme = BROWSER_CHROME_THEME_CUSTOM;
++    snprintf(profile->chrome_theme_file, sizeof(profile->chrome_theme_file),
++             "netflix-red.tfth");
+@@ -3834,0 +3839,7 @@ bool browser_profile_build_homepage(
++    static const struct { const char *title; const char *url; } services[] = {
++        {"Laftel", "https://laftel.net/"},
++        {"Crunchyroll", "https://www.crunchyroll.com/"},
++        {"Netflix", "https://www.netflix.com/"},
++        {"Disney+", "https://www.disneyplus.com/"},
++        {"Prime Video", "https://www.primevideo.com/"}
++    };
+@@ -3837 +3848 @@ bool browser_profile_build_homepage(
+-              ",initial-scale=1\"><title>My homepage</title><style>"
++              ",initial-scale=1\"><title>Animori</title><style>"
+@@ -3848,8 +3859,16 @@ bool browser_profile_build_homepage(
+-              "1px solid #c8d4d8;border-radius:9px;line-height:1.35}</style>"
+-              "<h1>My homepage</h1><p class=intro>Your saved pages</p>");
+-    if (ok && profile->bookmark_count == 0) {
+-        ok = profile_html_text(
+-            &out, "<p class=empty>No homepage links yet. Open Library on a "
+-                  "page and choose Add or remove bookmark.</p>");
+-    } else if (ok) {
+-        ok = profile_html_text(&out, "<div class=grid>");
++              "1px solid #c8d4d8;border-radius:9px;line-height:1.35}"
++              "h2{font-size:15px;margin:14px 0 8px}</style>"
++              "<h1>Animori</h1><p class=intro>Anime streaming shortcuts</p>"
++              "<div class=grid>");
++    for (size_t i = 0; ok && i < sizeof(services) / sizeof(services[0]); i++) {
++        ok = profile_html_text(&out, "<a class=item href=\"")
++            && profile_html_escape(&out, services[i].url)
++            && profile_html_text(&out, "\">")
++            && profile_html_text(&out, services[i].title)
++            && profile_html_text(&out, "<span class=url>")
++            && profile_html_text(&out, services[i].url)
++            && profile_html_text(&out, "</span></a>");
++    }
++    ok = ok && profile_html_text(&out, "</div>");
++    if (ok && profile->bookmark_count > 0) {
++        ok = profile_html_text(&out, "<h2>Saved pages</h2><div class=grid>");
+diff --git a/src/omnibox.c b/src/omnibox.c
+index 225fcd37578dd30cae4c7110021a87149190f0ae..a11660031fffab4997dbb93755dae3c2ee649579 100644
+--- a/src/omnibox.c
++++ b/src/omnibox.c
+@@ -98,0 +99,18 @@ static bool append_encoded_query(
++static const char *animori_service_url(const char *name)
++{
++    static const struct { const char *alias; const char *url; } services[] = {
++        {"laftel", "https://laftel.net/"},
++        {"crunchyroll", "https://www.crunchyroll.com/"},
++        {"netflix", "https://www.netflix.com/"},
++        {"disney", "https://www.disneyplus.com/"},
++        {"disney+", "https://www.disneyplus.com/"},
++        {"disney plus", "https://www.disneyplus.com/"},
++        {"prime", "https://www.primevideo.com/"},
++        {"prime video", "https://www.primevideo.com/"},
++        {"amazon prime video", "https://www.primevideo.com/"}
++    };
++    for (size_t i = 0; i < sizeof(services) / sizeof(services[0]); i++)
++        if (strcasecmp(name, services[i].alias) == 0) return services[i].url;
++    return NULL;
++}
++
+@@ -113,0 +132,15 @@ bool browser_omnibox_resolve_kind(
++    char alias[TILEFINCH_URL_SERIALIZED_LIMIT];
++    const char *service_url = NULL;
++    if (length < sizeof(alias)) {
++        memcpy(alias, input, length);
++        alias[length] = '\0';
++        service_url = animori_service_url(alias);
++    }
++    if (service_url != NULL) {
++        size_t service_length = strlen(service_url);
++        bool resolved = service_length < output_capacity;
++        if (resolved) memcpy(output, service_url, service_length + 1u);
++        if (resolved && kind != NULL) *kind = BROWSER_OMNIBOX_NAVIGATION;
++        return resolved;
++    }
++
+diff --git a/tests/test_browser_profile.c b/tests/test_browser_profile.c
+index cfb5b7a72a90efaa1ff06cdc13556d4a78309f9f..a82501e127f4176f60e5eade89b24af302779019 100644
+--- a/tests/test_browser_profile.c
++++ b/tests/test_browser_profile.c
+@@ -469 +469 @@ int main(void)
+-          && !browser_profile_custom_homepage_enabled(profile)
++          && browser_profile_custom_homepage_enabled(profile)
+@@ -496 +496,3 @@ int main(void)
+-                 == BROWSER_CHROME_THEME_FINCH
++                 == BROWSER_CHROME_THEME_CUSTOM
++          && strcmp(browser_profile_chrome_theme_file(profile),
++                    "netflix-red.tfth") == 0
+@@ -1004 +1006,6 @@ int main(void)
+-          && strstr(html, "<title>My homepage</title>") != NULL
++          && strstr(html, "<title>Animori</title>") != NULL
++          && strstr(html, "https://laftel.net/") != NULL
++          && strstr(html, "https://www.crunchyroll.com/") != NULL
++          && strstr(html, "https://www.netflix.com/") != NULL
++          && strstr(html, "https://www.disneyplus.com/") != NULL
++          && strstr(html, "https://www.primevideo.com/") != NULL
+diff --git a/tests/test_omnibox.c b/tests/test_omnibox.c
+index 9d0e209bda310e418a211537ad045df1dc1e613f..2796f6579628a2a6c2376e5e693f67f8ab25f821 100644
+--- a/tests/test_omnibox.c
++++ b/tests/test_omnibox.c
+@@ -68,0 +69,15 @@ int main(void)
++    CHECK(resolves_kind(
++        "Laftel", BROWSER_SEARCH_GOOGLE, "https://laftel.net/",
++        BROWSER_OMNIBOX_NAVIGATION));
++    CHECK(resolves_kind(
++        "CRUNCHYROLL", BROWSER_SEARCH_GOOGLE,
++        "https://www.crunchyroll.com/", BROWSER_OMNIBOX_NAVIGATION));
++    CHECK(resolves_kind(
++        "Netflix", BROWSER_SEARCH_GOOGLE, "https://www.netflix.com/",
++        BROWSER_OMNIBOX_NAVIGATION));
++    CHECK(resolves_kind(
++        "Disney+", BROWSER_SEARCH_GOOGLE, "https://www.disneyplus.com/",
++        BROWSER_OMNIBOX_NAVIGATION));
++    CHECK(resolves_kind(
++        "Prime Video", BROWSER_SEARCH_GOOGLE,
++        "https://www.primevideo.com/", BROWSER_OMNIBOX_NAVIGATION));

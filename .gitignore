@@ -3,11 +3,11 @@
 .env.*
 !.env.example
 
-# Node / Vite
-node_modules/
-web-client/dist/
-web-client/.vite/
-web-client/*.zip
+# Local PSP builds and release packages
+/build/
+/engine/tilefinch/build-*/
+/engine/tilefinch/third_party/cache/
+/engine/tilefinch/third_party/psp_transport/build/
 
 # Logs and temporary files
 *.log
