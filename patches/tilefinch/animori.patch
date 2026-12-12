@@ -159,3 +159,10 @@ index 9d0e209bda310e418a211537ad045df1dc1e613f..2796f6579628a2a6c2376e5e693f67f8
 +    CHECK(resolves_kind(
 +        "Prime Video", BROWSER_SEARCH_GOOGLE,
 +        "https://www.primevideo.com/", BROWSER_OMNIBOX_NAVIGATION));
+diff --git a/src/platform.c b/src/platform.c
+index 8ed6c33..6fbaa83 100644
+--- a/src/platform.c
++++ b/src/platform.c
+@@ -247 +247 @@ uint64_t tilefinch_platform_wall_time_ns(void)
+-#if defined(TIME_UTC)
++#if !defined(__PSP__) && defined(TIME_UTC)
