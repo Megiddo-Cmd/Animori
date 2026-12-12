@@ -1,4 +1,4 @@
-name: Animori browser build, release, and Pages deployment
+name: Animori browser CI and commit releases
 
 on:
   push:
@@ -38,18 +38,13 @@ jobs:
         working-directory: web-client
         run: pnpm test
 
-      - name: Build for GitHub Pages
+      - name: Build production site
         working-directory: web-client
         run: pnpm build
 
       - name: Package static site
         run: zip -qr "../animori-browser-${GITHUB_SHA}.zip" .
         working-directory: web-client/dist
-
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: web-client/dist
 
       - name: Upload release bundle for release job
         uses: actions/upload-artifact@v7
@@ -58,25 +53,6 @@ jobs:
           path: web-client/animori-browser-${{ github.sha }}.zip
           if-no-files-found: error
           retention-days: 1
-
-  deploy:
-    name: Deploy permanent site
-    if: github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: github-pages
-      cancel-in-progress: true
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
 
   release:
     name: Publish commit build ZIP
@@ -100,7 +76,7 @@ jobs:
           body: |
             Automated static browser build from commit `${{ github.sha }}`.
 
-            The attached ZIP contains the built GitHub Pages site.
+            The attached ZIP contains the production static site.
           generate_release_notes: true
           overwrite_files: true
           files: release-assets/animori-browser-${{ github.sha }}.zip
