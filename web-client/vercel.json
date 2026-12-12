@@ -1,5 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/auth/device", "destination": "/" }
-  ]
-}
