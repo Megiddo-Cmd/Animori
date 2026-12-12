@@ -7,6 +7,7 @@
 node_modules/
 web-client/dist/
 web-client/.vite/
+web-client/*.zip
 
 # Logs and temporary files
 *.log
