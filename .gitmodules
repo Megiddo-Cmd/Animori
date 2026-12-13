@@ -1,3 +1,0 @@
-[submodule "engine/tilefinch"]
-	path = engine/tilefinch
-	url = https://github.com/stjanovitz/tilefinch.git
