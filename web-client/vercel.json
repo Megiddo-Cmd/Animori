@@ -1,7 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/auth/device", "destination": "/" },
-    { "source": "/psp", "destination": "/psp/index.html" },
-    { "source": "/psp/", "destination": "/psp/index.html" }
-  ]
-}

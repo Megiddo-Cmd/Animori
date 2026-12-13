@@ -1,0 +1,76 @@
+name: Build Animori PSP EBOOT
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag, or commit to build
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: psp-eboot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  browser-parser-tests:
+    name: Host tests for browser parser
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.source_ref || github.ref }}
+      - name: Compile and run parser tests
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -I psp-client/include \
+            psp-client/src/browser/browser.c psp-client/tests/browser_test.c \
+            -o /tmp/animori-browser-test
+          /tmp/animori-browser-test
+
+  build-eboot:
+    name: Build EBOOT.PBP with PSPDEV
+    runs-on: ubuntu-latest
+    needs: browser-parser-tests
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.source_ref || github.ref }}
+      - name: Build with PSPDEV
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace/psp-client \
+            pspdev/pspdev:latest \
+            sh -c 'set -eu
+              export PSPDEV="${PSPDEV:-/usr/local/pspdev}"
+              export PATH="$PSPDEV/bin:$PATH"
+              command -v psp-config
+              pspsdk="$(psp-config --pspsdk-path)"
+              test -f "$pspsdk/lib/build.mak"
+              printf "PSPSDK=%s\\n" "$pspsdk"
+              make clean && make'
+      - name: Verify EBOOT.PBP
+        run: test -s psp-client/EBOOT.PBP
+      - name: Upload EBOOT artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Animori-EBOOT-PBP
+          path: psp-client/EBOOT.PBP
+          if-no-files-found: error
+          retention-days: 30
+      - name: Attach EBOOT to published GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG_NAME" psp-client/EBOOT.PBP --clobber

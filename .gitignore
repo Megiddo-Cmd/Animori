@@ -1,0 +1,14 @@
+# PSP SDK build outputs
+psp-client/EBOOT.PBP
+psp-client/PARAM.SFO
+psp-client/*.elf
+psp-client/*.prx
+psp-client/**/*.o
+psp-client/**/*.d
+psp-client/build/
+
+# Local PSP bridge endpoint (never commit a private LAN address)
+psp-client/server.txt
+
+# Host-side parser test binary
+psp-client/tests/browser_test
